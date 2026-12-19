@@ -25,7 +25,14 @@ from apkit4d.benchmarks.datasets import (
     get_tracking_presets,
 )
 from apkit4d.benchmarks.metrics import compare_blobs, compare_tracks
-from apkit4d.core.models import BgMode, DetectionConfig, LinkerType, PreprocessingConfig, TrackingConfig
+from apkit4d.core.models import (
+    BgMode,
+    DetectionConfig,
+    LinkerType,
+    NormalizationMode,
+    PreprocessingConfig,
+    TrackingConfig,
+)
 from apkit4d.detection.blob_detection import DETECTION_COLUMNS, find_blobs
 from apkit4d.detection.preprocessing import preprocess
 from apkit4d.io.czi import CziInfo
@@ -110,11 +117,14 @@ class TestWorkloadEstimationAndPresets:
         presets = get_parameter_presets()
         assert set(presets.keys()) == {
             "default_fast",
+            "per_frame_norm",
             "full_preproc_pct",
             "full_preproc_wide_gauss",
             "full_preproc_clahe",
         }
         assert presets["default_fast"].preprocessing.bg_mode == BgMode.NONE
+        assert presets["default_fast"].preprocessing.normalization_mode == NormalizationMode.BATCH
+        assert presets["per_frame_norm"].preprocessing.normalization_mode == NormalizationMode.PER_FRAME
         assert presets["full_preproc_pct"].preprocessing.bg_mode == BgMode.PERCENTILE_PER_SLICE
         assert presets["full_preproc_pct"].preprocessing.logarithmic_compression_enabled
         assert presets["full_preproc_wide_gauss"].preprocessing.bg_mode == BgMode.WIDE_GAUSSIAN

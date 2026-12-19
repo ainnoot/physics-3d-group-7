@@ -66,10 +66,10 @@ class TestBenchmarkRunnerAndSuites:
             warmup=0,
             repeats=1,
         )
-        assert len(pre_results) == 12
-        assert sum(1 for r in pre_results if r.backend == "cpu_ref" and r.status == "ok") == 4
-        assert sum(1 for r in pre_results if r.backend == "cpu_opt" and r.status == "ok") == 4
-        assert sum(1 for r in pre_results if r.backend == "gpu" and r.status == "skipped") == 4
+        assert len(pre_results) == 15
+        assert sum(1 for r in pre_results if r.backend == "cpu_ref" and r.status == "ok") == 5
+        assert sum(1 for r in pre_results if r.backend == "cpu_opt" and r.status == "ok") == 5
+        assert sum(1 for r in pre_results if r.backend == "gpu" and r.status == "skipped") == 5
 
         _, _, batch_results = run_benchmarks(
             suite="batch",

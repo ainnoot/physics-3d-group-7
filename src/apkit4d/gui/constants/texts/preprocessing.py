@@ -3,12 +3,21 @@ Texts of the preprocessing stage (2).
 """
 
 # preprocessing stage controls
+PREPROC_SECTION_PARAMETERS: str = "Preprocessing parameters"
 LABEL_PREPROC_DENOISE_XY: str = "Denoise XY (µm)"
 LABEL_PREPROC_DENOISE_Z: str = "Denoise Z (µm)"
 LABEL_PREPROC_BG_MODE: str = "Background Mode"
 LABEL_PREPROC_BG_PERCENTILE: str = "BG Percentile (%)"
 LABEL_PREPROC_BG_SIGMA_XY: str = "BG Sigma XY (µm)"
 LABEL_PREPROC_NORMALIZATION_ENABLED: str = "Window Normalize Intensities"
+PREPROC_TAB_NORM_BATCH: str = "Batch"
+PREPROC_TAB_NORM_PER_FRAME: str = "Per frame"
+PREPROC_TOOLTIP_TAB_NORM_BATCH: str = "Apply a single fixed intensity window across all frames"
+PREPROC_TOOLTIP_TAB_NORM_PER_FRAME: str = "Compute a suggested intensity window independently for each frame"
+PREPROC_PER_FRAME_NORM_INFO: str = (
+    "Each frame computes its own normalization window automatically from the "
+    "1.0–99.9 percentile range of non-zero voxels."
+)
 LABEL_PREPROC_LOWEST_INTENSITY: str = "Window Min (AU)"
 PREPROC_SUGGEST_WINDOW: str = "Suggest Window"
 LABEL_PREPROC_HIGHEST_INTENSITY: str = "Window Max (AU)"

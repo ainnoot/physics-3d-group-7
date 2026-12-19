@@ -1,13 +1,16 @@
 import numpy as np
 import pytest
+from PySide6.QtWidgets import QFormLayout, QGroupBox
 
-from apkit4d.core.models import BgMode, PreprocessingConfig
+from apkit4d.core.models import BgMode, NormalizationMode, PreprocessingConfig
+from apkit4d.gui.constants import names
 from apkit4d.gui.controllers.main_controller import MainController
 from apkit4d.gui.controllers.volume_controller import VolumeController
 from apkit4d.gui.models.pipeline_model import PipelineStep
 from apkit4d.gui.views.main_window import MainWindow
 from apkit4d.gui.views.panels.right_panel import RightPanel
 from apkit4d.gui.views.stages import StageInspectorView
+from apkit4d.gui.views.stages.batch_inspector import BatchInspector
 from apkit4d.gui.views.stages.preprocessing_inspector import PreprocessingInspector
 
 
@@ -86,6 +89,7 @@ def test_set_params_without_emitting_signals(right_panel: RightPanel, qtbot):
         bg_mode=BgMode.WIDE_GAUSSIAN,
         bg_percentile=55.0,
         bg_sigma_xy_um=12.5,
+        normalization_mode=NormalizationMode.PER_FRAME,
         lowest_intensity=100.0,
         highest_intensity=9000.0,
         logarithmic_compression_enabled=True,
@@ -210,3 +214,63 @@ def test_set_lowest_and_highest_intensity_block_signals(qtbot) -> None:
     assert section.lowest_intensity.value() == pytest.approx(125.0)
     assert section.highest_intensity.value() == pytest.approx(950.0)
     assert emitted == []
+
+
+def test_normalization_mode_tabs_switch_rows_and_emit_signal(right_panel: RightPanel) -> None:
+    section = right_panel.get_section(PipelineStep.PREPROCESSING)
+    catcher = SignalCatcher(right_panel)
+
+    assert section.active_normalization_mode == NormalizationMode.BATCH
+    assert section._form.isRowVisible(section.lowest_intensity)
+    assert section._form.isRowVisible(section.highest_intensity)
+    assert section._form.isRowVisible(section.suggest_window_btn)
+    assert not section._form.isRowVisible(section.per_frame_norm_info)
+
+    section.normalization_mode_tabs.tab_button(NormalizationMode.PER_FRAME.value).click()
+    assert section.active_normalization_mode == NormalizationMode.PER_FRAME
+    assert not section._form.isRowVisible(section.lowest_intensity)
+    assert not section._form.isRowVisible(section.highest_intensity)
+    assert not section._form.isRowVisible(section.suggest_window_btn)
+    assert section._form.isRowVisible(section.per_frame_norm_info)
+    assert catcher.last() == (
+        PipelineStep.PREPROCESSING.value,
+        "normalization_mode",
+        NormalizationMode.PER_FRAME,
+    )
+
+    section.normalization_enabled.setChecked(False)
+    assert not section.normalization_mode_tabs.isEnabled()
+    section.normalization_enabled.setChecked(True)
+    assert section.normalization_mode_tabs.isEnabled()
+
+    catcher.clear()
+    section.set_normalization_mode(NormalizationMode.BATCH, emit_signal=False)
+    assert section.active_normalization_mode == NormalizationMode.BATCH
+    assert section._form.isRowVisible(section.lowest_intensity)
+    assert catcher.signals == []
+
+
+def test_preprocessing_and_batch_inspectors_grouped_with_right_field_checkboxes(
+    right_panel: RightPanel,
+) -> None:
+    preproc = right_panel.get_section(PipelineStep.PREPROCESSING)
+    preproc_group = preproc.findChild(QGroupBox, names.PREPROC_PARAMETERS_GROUP)
+    assert preproc_group is not None
+
+    form = preproc_group.layout()
+    assert isinstance(form, QFormLayout)
+    for checkbox in (
+        preproc.normalization_enabled,
+        preproc.logarithmic_compression_enabled,
+        preproc.clahe_enabled,
+    ):
+        assert checkbox.text() == ""
+        row, role = form.getWidgetPosition(checkbox)
+        assert row >= 0
+        assert role == QFormLayout.ItemRole.FieldRole
+
+    batch = right_panel.findChild(BatchInspector)
+    assert batch is not None
+    batch_group = batch.findChild(QGroupBox, names.BATCH_INSPECTOR_PARAMETERS_GROUP)
+    assert batch_group is not None
+    assert isinstance(batch_group.layout(), QFormLayout)

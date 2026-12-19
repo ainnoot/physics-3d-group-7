@@ -171,7 +171,7 @@ Each CLI run writes two files to `--output-dir` (default `benchmarks/reports/`, 
 
 ### 1. `preprocessing`
 
-- **What it does:** Benchmarks single-frame 3D preprocessing across all 4 canonical presets (`default_fast`, `full_preproc_pct`, `full_preproc_wide_gauss`, `full_preproc_clahe`), reporting wall-clock latency and throughput (`mvoxels_per_s`).
+- **What it does:** Benchmarks single-frame 3D preprocessing across all 5 canonical presets (`default_fast`, `per_frame_norm`, `full_preproc_pct`, `full_preproc_wide_gauss`, `full_preproc_clahe`), reporting wall-clock latency and throughput (`mvoxels_per_s`).
 - **What it expects:** A volumetric source (`--input` or `--synthetic`) providing a 3D `(Z, Y, X)` frame and physical `voxel_um` tuple. If run on a `--blobs` only workload, the suite cleanly emits a `skipped` result. Candidate backends must return a `float32` 3D array with the exact same shape as `cpu_ref`; parity is checked via `compare_volumes`.
 
 ### 2. `detection`

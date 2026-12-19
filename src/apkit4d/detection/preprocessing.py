@@ -8,6 +8,7 @@ Memory copies and allocations are avoided as much as possible during the
 preprocessing sub-pipeline.
 """
 
+import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
@@ -18,7 +19,9 @@ from scipy import fft as sp_fft
 from scipy import ndimage
 from skimage.exposure import equalize_adapthist
 
-from apkit4d.core.models import BgMode, PreprocessingConfig
+from apkit4d.core.models import BgMode, NormalizationMode, PreprocessingConfig
+
+logger = logging.getLogger(__name__)
 
 PreprocessingBackend = Literal["cpu_opt", "cpu_ref"]
 
@@ -26,6 +29,7 @@ _FFT_WIDE_GAUSSIAN_MIN_SIGMA: float = 8.0
 _FFT_BATCH_Z: int = 16
 _MT_MIN_VOXELS: int = 1_000_000
 _MAX_PREPROC_THREADS: int = min(8, os.cpu_count() or 1)
+_MIN_NORMALIZATION_SPAN: float = 1e-6
 
 
 def _gaussian_1d_kernel_fft(sigma: float, fft_len: int, *, real: bool) -> np.ndarray:
@@ -298,14 +302,35 @@ def subtract_background(
     return np.clip(smoothed, 0, None, out=smoothed)  # no allocation
 
 
-def normalize_intensity(volume: NDArray[np.float32], p: PreprocessingConfig) -> NDArray[np.float32]:
-    """Normalizes intensities in [0.0, 1.0]"""
+def _resolve_normalization_window(
+    volume: NDArray[np.float32] | NDArray[np.uint16],
+    p: PreprocessingConfig,
+) -> tuple[float, float]:
+    """Return ``(lo, hi)`` bounds according to ``p.normalization_mode``."""
+    if p.normalization_mode == NormalizationMode.PER_FRAME:
+        lo, hi = suggest_window(volume)
+        logger.debug("Per-frame normalization window computed: lo=%.3f, hi=%.3f", lo, hi)
+        return float(lo), float(hi)
+    return float(p.lowest_intensity), float(p.highest_intensity)
 
-    np.subtract(volume, np.float32(p.lowest_intensity), out=volume)
-    np.divide(
-        volume, np.float32(max(float(p.highest_intensity) - float(p.lowest_intensity), 1e-6)), out=volume
-    )
+
+def _normalize_with_bounds(
+    volume: NDArray[np.float32],
+    lowest: float,
+    highest: float,
+) -> NDArray[np.float32]:
+    """Normalize ``volume`` in-place from ``[lowest, highest]`` into ``[0.0, 1.0]``."""
+    lo = np.float32(lowest)
+    span = np.float32(max(highest - lowest, _MIN_NORMALIZATION_SPAN))
+    np.subtract(volume, lo, out=volume)
+    np.divide(volume, span, out=volume)
     return np.clip(volume, 0.0, 1.0, dtype=np.float32, out=volume)
+
+
+def normalize_intensity(volume: NDArray[np.float32], p: PreprocessingConfig) -> NDArray[np.float32]:
+    """Normalizes intensities in [0.0, 1.0] using the configured normalization mode."""
+    lo, hi = _resolve_normalization_window(volume, p)
+    return _normalize_with_bounds(volume, lo, hi)
 
 
 def logarithmic_compression(volume: NDArray[np.float32]) -> NDArray[np.float32]:
@@ -396,14 +421,19 @@ def preprocess(
         raise ValueError(f"Unsupported preprocessing backend '{backend}'; expected 'cpu_opt' or 'cpu_ref'.")
 
     denoise_active = p.denoise_xy_scale_um > 0 or p.denoise_z_scale_um > 0
-    lo = np.float32(p.lowest_intensity)
-    span = np.float32(max(float(p.highest_intensity) - float(p.lowest_intensity), 1e-6))
 
     # Fast-path 1: fused cast + normalize (+ optional log/gamma) in Z-slabs when denoise & bg are off
     if not denoise_active and p.bg_mode == BgMode.NONE:
         out = np.empty(vol_roi.shape, dtype=np.float32)
         nz = vol_roi.shape[0]
         do_norm = p.normalization_enabled
+        if do_norm:
+            raw_lo, raw_hi = _resolve_normalization_window(vol_roi, p)
+            lo = np.float32(raw_lo)
+            span = np.float32(max(raw_hi - raw_lo, _MIN_NORMALIZATION_SPAN))
+        else:
+            lo = np.float32(0.0)
+            span = np.float32(1.0)
         do_log = p.logarithmic_compression_enabled
         gamma = p.gamma_correction_to_apply
         do_gamma = gamma != 1.0
@@ -449,6 +479,13 @@ def preprocess(
     gamma = p.gamma_correction_to_apply
     do_gamma = gamma != 1.0
     if do_norm or do_log or do_gamma:
+        if do_norm:
+            raw_lo, raw_hi = _resolve_normalization_window(out, p)
+            lo = np.float32(raw_lo)
+            span = np.float32(max(raw_hi - raw_lo, _MIN_NORMALIZATION_SPAN))
+        else:
+            lo = np.float32(0.0)
+            span = np.float32(1.0)
         log_denom = np.float32(np.log1p(1000.0))
 
         def _tail_slab(z0: int, z1: int) -> None:

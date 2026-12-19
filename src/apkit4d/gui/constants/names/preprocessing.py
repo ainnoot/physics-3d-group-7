@@ -4,12 +4,16 @@ Object names of the preprocessing stage (2).
 
 # preprocessing stage controls
 PREPROC_STEP: str = "preprocessing_step"
+PREPROC_PARAMETERS_GROUP: str = "preproc_parameters_group"
 PREPROC_DENOISE_XY_FIELD: str = "preproc_denoise_xy_field"
 PREPROC_DENOISE_Z_FIELD: str = "preproc_denoise_z_field"
 PREPROC_BG_MODE_COMBO: str = "preproc_bg_mode_combo"
 PREPROC_BG_PERCENTILE_FIELD: str = "preproc_bg_percentile_field"
 PREPROC_BG_SIGMA_XY_FIELD: str = "preproc_bg_sigma_xy_field"
 PREPROC_NORMALIZATION_ENABLED_FIELD: str = "preproc_normalization_enabled"
+PREPROC_NORM_MODE_TABS: str = "preproc_norm_mode_tabs"
+PREPROC_TAB_NORM_BATCH: str = "preproc_tab_norm_batch"
+PREPROC_TAB_NORM_PER_FRAME: str = "preproc_tab_norm_per_frame"
 PREPROC_LOWEST_INTENSITY_FIELD: str = "preproc_lowest_intensity_field"
 PREPROC_HIGHEST_INTENSITY_FIELD: str = "preproc_highest_intensity_field"
 PREPROC_SUGGEST_WINDOW: str = "suggest_window"

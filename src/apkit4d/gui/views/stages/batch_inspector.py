@@ -5,9 +5,11 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QFormLayout,
+    QGroupBox,
     QHBoxLayout,
     QLineEdit,
     QPushButton,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -38,7 +40,16 @@ class BatchInspector(QWidget):
         self._default_output_dir: str = ""
         self._frame_bounds: FrameRange | None = None
 
-        layout = QFormLayout(self)
+        main_layout = QVBoxLayout(self)
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(12)
+
+        group = QGroupBox(texts.BATCH_SECTION_PARAMETERS)
+        group.setObjectName(names.BATCH_INSPECTOR_PARAMETERS_GROUP)
+        layout = QFormLayout(group)
+        layout.setSpacing(10)
+        layout.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+
         self.output_dir = QLineEdit()
         self.output_dir.setToolTip(texts.BATCH_READY)
         self.browse = QPushButton(texts.BATCH_BROWSE)
@@ -66,6 +77,7 @@ class BatchInspector(QWidget):
         self.reset_btn.clicked.connect(self._on_reset_clicked)
         layout.addRow(self.reset_btn)
 
+        main_layout.addWidget(group)
         self.setEnabled(False)
         self._wheel_guard = install_wheel_guard(self)
 

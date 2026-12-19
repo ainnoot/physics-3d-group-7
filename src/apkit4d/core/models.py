@@ -398,6 +398,17 @@ class BgMode(StrEnum):
     WIDE_GAUSSIAN = "Wide Gaussian"
 
 
+class NormalizationMode(StrEnum):
+    """Strategy for choosing the intensity normalization window.
+
+    ``BATCH`` uses a single fixed ``[lowest_intensity, highest_intensity]`` window across all
+    frames. ``PER_FRAME`` computes a suggested window independently for each frame.
+    """
+
+    BATCH = "Batch"
+    PER_FRAME = "Per frame"
+
+
 class PreprocessingConfig(BaseModel):
     """Configuration for preprocessing a volume raw volume after ROI selection.
 
@@ -408,8 +419,9 @@ class PreprocessingConfig(BaseModel):
         bg_percentile: The percentile for BgMode.PERCENTILE_PER_SLICE.
         bg_sigma_xy_um: Sigma scale for the Gaussian smoothing applied when bg_mode is BgMode.WIDE_GAUSSIAN.
         normalization_enabled: Whether normalization of the volume from [lo, hi] to [0, 1] is enabled.
+        normalization_mode: Whether normalization uses a fixed batch window or suggests one per frame.
         lowest_intensity: Intensity lower bound for window normalization.
-        lowest_intensity: Intensity upper bound for window normalization.
+        highest_intensity: Intensity upper bound for window normalization.
         logarithmic_compression_enabled: Whether logarithmic compression is enabled. Logarithmic
                                          compression dims bright peaks and highlights dim details.
         gamma_correction_to_apply: If γ = 1 nothing changes, if γ < 1.0 brightens mid-tones,
@@ -442,6 +454,11 @@ class PreprocessingConfig(BaseModel):
 
     normalization_enabled: bool = Field(
         default=True, description="Whether normalization of the volume from [lo, hi] to [0, 1] is enabled."
+    )
+    normalization_mode: NormalizationMode = Field(
+        default=NormalizationMode.BATCH,
+        description="Whether normalization uses a single fixed window ('Batch') or "
+        "a window suggested independently for each frame ('Per frame').",
     )
     lowest_intensity: float = Field(
         default=0.0, ge=0.0, description="Intensity lower bound for window normalization."

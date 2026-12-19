@@ -27,6 +27,7 @@ from apkit4d.core.models import (
     BgMode,
     DetectionConfig,
     LinkerType,
+    NormalizationMode,
     PreprocessingConfig,
     TrackingConfig,
 )
@@ -351,7 +352,7 @@ def estimate_blobs_workload(
 
 
 def get_parameter_presets() -> dict[str, ParameterPreset]:
-    """Return the 4 canonical preprocessing + detection parameter profiles."""
+    """Return the canonical preprocessing + detection parameter profiles."""
     default_det = DetectionConfig()
     return {
         "default_fast": ParameterPreset(
@@ -359,6 +360,15 @@ def get_parameter_presets() -> dict[str, ParameterPreset]:
             preprocessing=PreprocessingConfig(),
             detection=default_det,
             description="Default normalization-only preprocessing and standard LoG/watershed detection.",
+        ),
+        "per_frame_norm": ParameterPreset(
+            name="per_frame_norm",
+            preprocessing=PreprocessingConfig(
+                normalization_enabled=True,
+                normalization_mode=NormalizationMode.PER_FRAME,
+            ),
+            detection=default_det,
+            description="Per-frame suggested intensity normalization window with standard detection.",
         ),
         "full_preproc_pct": ParameterPreset(
             name="full_preproc_pct",

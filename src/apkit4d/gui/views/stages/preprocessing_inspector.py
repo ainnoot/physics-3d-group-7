@@ -6,19 +6,24 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
+    QGroupBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
     QWidget,
 )
 
-from apkit4d.core.models import BgMode, PreprocessingConfig
+from apkit4d.core.models import BgMode, NormalizationMode, PreprocessingConfig
 from apkit4d.gui.constants import names, texts
 from apkit4d.gui.views.widgets.accordion import AccordionSection
 from apkit4d.gui.views.widgets.frame_slider import FrameSlider
 from apkit4d.gui.views.widgets.reset_context_menu import install_reset_context_menu
+from apkit4d.gui.views.widgets.segmented_tab_bar import SegmentedTabBar
 from apkit4d.gui.views.widgets.v_separator import VSeparator
 from apkit4d.gui.views.widgets.wheel_guard import install_wheel_guard
+
+NORM_TAB_BATCH: str = NormalizationMode.BATCH.value
+NORM_TAB_PER_FRAME: str = NormalizationMode.PER_FRAME.value
 
 
 class PreprocessingInspector(AccordionSection):
@@ -39,9 +44,11 @@ class PreprocessingInspector(AccordionSection):
         self.bg_percentile: QDoubleSpinBox
         self.bg_sigma_xy_um: QDoubleSpinBox
         self.normalization_enabled: QCheckBox
+        self.normalization_mode_tabs: SegmentedTabBar
         self.lowest_intensity: QDoubleSpinBox
         self.highest_intensity: QDoubleSpinBox
         self.suggest_window_btn: QPushButton
+        self.per_frame_norm_info: QLabel
         self.logarithmic_compression_enabled: QCheckBox
         self.gamma_correction_to_apply: FrameSlider
         self.gamma_value_label: QLabel
@@ -49,6 +56,8 @@ class PreprocessingInspector(AccordionSection):
         self.clahe_clip: QDoubleSpinBox
         self.clahe_kernel_xy_um: QDoubleSpinBox
         self.reset_btn: QPushButton
+        self._form: QFormLayout
+        self._group: QGroupBox
 
         self._widgets()
         self._wheel_guard = install_wheel_guard(self)
@@ -80,6 +89,7 @@ class PreprocessingInspector(AccordionSection):
             for dependent in (
                 self.bg_percentile,
                 self.bg_sigma_xy_um,
+                self.normalization_mode_tabs,
                 self.lowest_intensity,
                 self.highest_intensity,
                 self.suggest_window_btn,
@@ -88,6 +98,17 @@ class PreprocessingInspector(AccordionSection):
                 self.clahe_kernel_xy_um,
             ):
                 dependent.setEnabled(False)
+
+    @property
+    def active_normalization_mode(self) -> NormalizationMode:
+        """Return the currently selected normalization windowing mode."""
+        key = self.normalization_mode_tabs.current_key() or NORM_TAB_BATCH
+        return NormalizationMode(key)
+
+    def set_normalization_mode(self, mode: NormalizationMode, *, emit_signal: bool = False) -> None:
+        """Select the active normalization tab and update visible normalization rows."""
+        self.normalization_mode_tabs.set_current_key(mode.value, emit_signal=emit_signal)
+        self._sync_normalization_mode_rows(mode.value)
 
     def get_preproc_params(self) -> PreprocessingConfig:
         """Retrieve the preprocessing parameters."""
@@ -104,6 +125,7 @@ class PreprocessingInspector(AccordionSection):
             bg_percentile=self.bg_percentile.value(),
             bg_sigma_xy_um=self.bg_sigma_xy_um.value(),
             normalization_enabled=self.normalization_enabled.isChecked(),
+            normalization_mode=self.active_normalization_mode,
             lowest_intensity=self.lowest_intensity.value(),
             highest_intensity=self.highest_intensity.value(),
             logarithmic_compression_enabled=self.logarithmic_compression_enabled.isChecked(),
@@ -130,6 +152,12 @@ class PreprocessingInspector(AccordionSection):
             self.bg_sigma_xy_um.setValue(params.bg_sigma_xy_um)
         with QSignalBlocker(self.normalization_enabled):
             self.normalization_enabled.setChecked(params.normalization_enabled)
+        norm_mode = (
+            params.normalization_mode
+            if isinstance(params.normalization_mode, NormalizationMode)
+            else NormalizationMode(str(params.normalization_mode))
+        )
+        self.set_normalization_mode(norm_mode, emit_signal=False)
         with QSignalBlocker(self.lowest_intensity):
             self.lowest_intensity.setValue(params.lowest_intensity)
         with QSignalBlocker(self.highest_intensity):
@@ -156,6 +184,7 @@ class PreprocessingInspector(AccordionSection):
         self.bg_sigma_xy_um.setEnabled(bg_mode == BgMode.WIDE_GAUSSIAN.value)
 
         normalization_on = self.normalization_enabled.isChecked()
+        self.normalization_mode_tabs.setEnabled(normalization_on)
         self.lowest_intensity.setEnabled(normalization_on)
         self.highest_intensity.setEnabled(normalization_on)
         self.clahe_enabled.setEnabled(normalization_on)  # normalization is required for CLAHE
@@ -164,6 +193,19 @@ class PreprocessingInspector(AccordionSection):
         clahe_on = self.clahe_enabled.isChecked() and normalization_on
         self.clahe_clip.setEnabled(clahe_on)
         self.clahe_kernel_xy_um.setEnabled(clahe_on)
+
+    def _sync_normalization_mode_rows(self, tab_key: str) -> None:
+        is_batch = tab_key == NORM_TAB_BATCH
+        self._form.setRowVisible(self.lowest_intensity, is_batch)
+        self._form.setRowVisible(self.highest_intensity, is_batch)
+        self._form.setRowVisible(self.suggest_window_btn, is_batch)
+        self._form.setRowVisible(self.per_frame_norm_info, not is_batch)
+        self._group.updateGeometry()
+        self.updateGeometry()
+
+    def _on_normalization_mode_changed(self, tab_key: str) -> None:
+        self._sync_normalization_mode_rows(tab_key)
+        self.param_changed.emit("normalization_mode", NormalizationMode(tab_key))
 
     def _on_bg_mode_changed(self, mode_str: str) -> None:
         self._update_preproc_enabled_states()
@@ -190,10 +232,13 @@ class PreprocessingInspector(AccordionSection):
     def _widgets(self):
         defaults = PreprocessingConfig()
 
-        form_widget = QWidget()
-        form = QFormLayout(form_widget)
+        group = QGroupBox(texts.PREPROC_SECTION_PARAMETERS)
+        group.setObjectName(names.PREPROC_PARAMETERS_GROUP)
+        self._group = group
+        form = QFormLayout(group)
         form.setSpacing(10)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        self._form = form
 
         # 1. Denoising
         self.denoise_xy_box = QDoubleSpinBox()
@@ -285,17 +330,39 @@ class PreprocessingInspector(AccordionSection):
 
         form.addRow(VSeparator())
 
-        self.normalization_enabled = QCheckBox(texts.LABEL_PREPROC_NORMALIZATION_ENABLED)
-        self.normalization_enabled.setToolTip(texts.PREPROC_NORMALIZATION_TOGGLE_TOOLTIP)
+        self.normalization_enabled = QCheckBox()
         self.normalization_enabled.setChecked(defaults.normalization_enabled)
         self.normalization_enabled.setObjectName(names.PREPROC_NORMALIZATION_ENABLED_FIELD)
         install_reset_context_menu(
             self.normalization_enabled, defaults.normalization_enabled, self.normalization_enabled.setChecked
         )
         self.normalization_enabled.toggled.connect(self._on_normalization_toggled)
-        form.addRow(self.normalization_enabled)
+        self._add_field(
+            form,
+            texts.LABEL_PREPROC_NORMALIZATION_ENABLED,
+            self.normalization_enabled,
+            texts.PREPROC_NORMALIZATION_TOGGLE_TOOLTIP,
+        )
 
         # 3. Intensity Windowing
+        self.normalization_mode_tabs = SegmentedTabBar()
+        self.normalization_mode_tabs.setObjectName(names.PREPROC_NORM_MODE_TABS)
+        self.normalization_mode_tabs.add_tab(
+            NORM_TAB_BATCH,
+            texts.PREPROC_TAB_NORM_BATCH,
+            tooltip=texts.PREPROC_TOOLTIP_TAB_NORM_BATCH,
+            object_name=names.PREPROC_TAB_NORM_BATCH,
+        )
+        self.normalization_mode_tabs.add_tab(
+            NORM_TAB_PER_FRAME,
+            texts.PREPROC_TAB_NORM_PER_FRAME,
+            tooltip=texts.PREPROC_TOOLTIP_TAB_NORM_PER_FRAME,
+            object_name=names.PREPROC_TAB_NORM_PER_FRAME,
+        )
+        self.normalization_mode_tabs.setEnabled(defaults.normalization_enabled)
+        self.normalization_mode_tabs.current_changed.connect(self._on_normalization_mode_changed)
+        form.addRow(self.normalization_mode_tabs)
+
         self.lowest_intensity = QDoubleSpinBox()
         self.lowest_intensity.setEnabled(defaults.normalization_enabled)
         self.lowest_intensity.setObjectName(names.PREPROC_LOWEST_INTENSITY_FIELD)
@@ -338,12 +405,15 @@ class PreprocessingInspector(AccordionSection):
         self.suggest_window_btn.clicked.connect(self.suggest_window_clicked.emit)
         form.addRow(self.suggest_window_btn)
 
+        self.per_frame_norm_info = QLabel(texts.PREPROC_PER_FRAME_NORM_INFO)
+        self.per_frame_norm_info.setWordWrap(True)
+        form.addRow(self.per_frame_norm_info)
+
         form.addRow(VSeparator())
 
         # 4. Logarithmic compression
-        self.logarithmic_compression_enabled = QCheckBox(texts.LABEL_PREPROC_LOG_COMPRESSION)
+        self.logarithmic_compression_enabled = QCheckBox()
         self.logarithmic_compression_enabled.setObjectName(names.PREPROC_LOG_COMPRESSION_CHECKBOX)
-        self.logarithmic_compression_enabled.setToolTip(texts.PREPROC_LOGARITHMIC_COMPRESSION_TOOLTIP)
         self.logarithmic_compression_enabled.setChecked(defaults.logarithmic_compression_enabled)
         install_reset_context_menu(
             self.logarithmic_compression_enabled,
@@ -353,7 +423,12 @@ class PreprocessingInspector(AccordionSection):
         self.logarithmic_compression_enabled.toggled.connect(
             lambda checked: self.param_changed.emit("logarithmic_compression_enabled", checked)
         )
-        form.addRow(self.logarithmic_compression_enabled)
+        self._add_field(
+            form,
+            texts.LABEL_PREPROC_LOG_COMPRESSION,
+            self.logarithmic_compression_enabled,
+            texts.PREPROC_LOGARITHMIC_COMPRESSION_TOOLTIP,
+        )
 
         form.addRow(VSeparator())
 
@@ -393,14 +468,18 @@ class PreprocessingInspector(AccordionSection):
         form.addRow(VSeparator())
 
         # 6. CLAHE
-        self.clahe_enabled = QCheckBox(texts.LABEL_PREPROC_CLAHE)
+        self.clahe_enabled = QCheckBox()
         self.clahe_enabled.setObjectName(names.PREPROC_CLAHE_CHECKBOX)
-        self.clahe_enabled.setToolTip(texts.PREPROC_CLAHE_TOOLTIP)
         self.clahe_enabled.setChecked(defaults.clahe_enabled)
         install_reset_context_menu(self.clahe_enabled, defaults.clahe_enabled, self.clahe_enabled.setChecked)
         self.clahe_enabled.toggled.connect(self._on_clahe_toggled)
         self.clahe_enabled.setEnabled(defaults.normalization_enabled)
-        form.addRow(self.clahe_enabled)
+        self._add_field(
+            form,
+            texts.LABEL_PREPROC_CLAHE,
+            self.clahe_enabled,
+            texts.PREPROC_CLAHE_TOOLTIP,
+        )
 
         self.clahe_clip = QDoubleSpinBox()
         self.clahe_clip.setObjectName(names.PREPROC_CLAHE_CLIP_FIELD)
@@ -445,7 +524,8 @@ class PreprocessingInspector(AccordionSection):
         self.reset_btn.clicked.connect(lambda: self._on_reset(defaults))
         form.addRow(self.reset_btn)
 
-        self.add_widget(form_widget)
+        self._sync_normalization_mode_rows(defaults.normalization_mode.value)
+        self.add_widget(group)
 
     @staticmethod
     def _add_field(

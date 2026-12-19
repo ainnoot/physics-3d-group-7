@@ -3,7 +3,7 @@ import json
 import numpy as np
 import pytest
 
-from apkit4d.core.models import BgMode, PreprocessingConfig
+from apkit4d.core.models import BgMode, NormalizationMode, PreprocessingConfig
 from apkit4d.detection.preprocessing import (
     clahe,
     denoise,
@@ -459,3 +459,61 @@ def test_multithreaded_denoise_and_fused_pipeline_match_reference():
 
     with pytest.raises(ValueError, match="Unsupported preprocessing backend"):
         preprocess(raw_u16[:1, :4, :4], cfg_fused, voxel, backend="invalid")  # type: ignore[arg-type]
+
+
+def test_per_frame_normalization_adapts_each_frame_and_matches_reference():
+    voxel = (2.0, 1.0, 1.0)
+    frame_dim = np.linspace(0, 100, 1000, dtype=np.uint16).reshape(10, 10, 10)
+    frame_bright = (frame_dim * 100).astype(np.uint16)
+
+    cfg = PreprocessingConfig(
+        normalization_enabled=True,
+        normalization_mode=NormalizationMode.PER_FRAME,
+        # Fixed bounds deliberately mismatched so per-frame mode must ignore them.
+        lowest_intensity=9000.0,
+        highest_intensity=10000.0,
+    )
+
+    out_dim_opt = preprocess(frame_dim, cfg, voxel, backend="cpu_opt")
+    out_dim_ref = preprocess_reference(frame_dim, cfg, voxel)
+    out_bright_opt = preprocess(frame_bright, cfg, voxel, backend="cpu_opt")
+    out_bright_ref = preprocess_reference(frame_bright, cfg, voxel)
+
+    np.testing.assert_allclose(out_dim_opt, out_dim_ref, rtol=1e-5, atol=1e-6)
+    np.testing.assert_allclose(out_bright_opt, out_bright_ref, rtol=1e-5, atol=1e-6)
+    # Scaled copies of the same distribution should normalize to identical [0, 1] outputs.
+    np.testing.assert_allclose(out_dim_opt, out_bright_opt, rtol=1e-5, atol=1e-6)
+
+    # Also exercise the non-fast-path (background subtraction enabled).
+    cfg_bg = cfg.model_copy(update={"bg_mode": BgMode.PERCENTILE_PER_SLICE, "bg_percentile": 20.0})
+    bg_opt = preprocess(frame_bright, cfg_bg, voxel, backend="cpu_opt")
+    bg_ref = preprocess_reference(frame_bright, cfg_bg, voxel)
+    np.testing.assert_allclose(bg_opt, bg_ref, rtol=1e-5, atol=1e-6)
+
+
+def test_normalize_intensity_per_frame_matches_suggest_window():
+    vol = np.array([[[0.0, 50.0], [100.0, 200.0]]], dtype=np.float32)
+    cfg = PreprocessingConfig(
+        normalization_enabled=True,
+        normalization_mode=NormalizationMode.PER_FRAME,
+        lowest_intensity=0.0,
+        highest_intensity=1000.0,
+    )
+    lo, hi = suggest_window(vol)
+    expected = np.clip((vol - lo) / max(hi - lo, 1e-6), 0.0, 1.0).astype(np.float32)
+    result = normalize_intensity(vol.copy(), cfg)
+    np.testing.assert_allclose(result, expected, rtol=1e-5, atol=1e-6)
+
+
+def test_preprocessing_config_normalization_mode_defaults_to_batch():
+    cfg_default = PreprocessingConfig()
+    assert cfg_default.normalization_mode == NormalizationMode.BATCH
+
+    payload = cfg_default.model_dump(mode="json")
+    assert payload["normalization_mode"] == "Batch"
+
+    legacy = PreprocessingConfig(**{k: v for k, v in payload.items() if k != "normalization_mode"})
+    assert legacy.normalization_mode == NormalizationMode.BATCH
+
+    per_frame = PreprocessingConfig(**{**payload, "normalization_mode": "Per frame"})
+    assert per_frame.normalization_mode == NormalizationMode.PER_FRAME

@@ -79,6 +79,11 @@ The preprocessing takes the ROI and applies a series of filters to it. The filte
 > [!NOTE]
 > Normalization is required for the rest of the pipeline. It should remain enabled almost all the time.
 
+Under **Window Normalize Intensities**, use the segmented tab selector to choose between:
+
+- **Batch**: applies a single fixed intensity window (`Window Min (AU)` and `Window Max (AU)`) to every frame. Use **Suggest Window** to compute those bounds once from the current frame.
+- **Per frame**: automatically computes a suggested normalization window independently for each frame using the 1.0-99.9 percentile range of non-zero voxels.
+
 ### Blob detection
 
 Blob detection is about identifying the algae and placing in the center of their highest density a sphere, by which we model the real organisms. You can adjust the minimum and maximum size of the blobs to be detected, as well as the threshold for detection.
